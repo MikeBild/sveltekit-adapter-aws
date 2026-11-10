@@ -1,5 +1,9 @@
 # SvelteKit Adapter AWS
 
+> **Status (November 2026):** This adapter has not been updated since February 2023 and is not under active development. Check the adapter API of your SvelteKit version before using it.
+>
+> Current material by the author, in German: [SvelteKit Adapter AWS: Framework trifft Cloud](https://www.mikebild.dev/de/blog/sveltekit-adapter-aws/) and [Adapter-Design: wo Frameworks enden](https://www.mikebild.dev/de/blog/adapter-design-framework-grenzen/) on mikebild.dev, the workshop [Svelte 5 und SvelteKit mit TypeScript](https://workshops.mikebild.dev/w/svelte/remote/) with [slides](https://slides.mikebild.dev/introduction-svelte.html) and [exercises](https://github.com/MikeBild/introduction-svelte), and the workshop [AWS Serverless mit Lambda, CDK und DynamoDB](https://workshops.mikebild.dev/w/aws-serverless/remote/).
+
 This project contains a SvelteKit adapter to deploy SvelteKit to AWS using AWS-CDK.
 
 ## How to use?
