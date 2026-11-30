@@ -1,88 +1,59 @@
-import './shims.js';
-import { Server } from '../index.js';
-import { manifest } from '../manifest.js';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { server } from './instance.js';
 
-const server = new Server(manifest);
-const init = server.init({ env: process.env });
+const initialized = server.init({
+  env: process.env,
+  read: async (file) =>
+    new Response(await readFile(join(process.env.LAMBDA_TASK_ROOT ?? process.cwd(), 'files', file))).body,
+});
 
-export async function handler(event) {
-  const { path, method } = getVersionRoute[event.version ?? '1.0']?.(event);
-  const queryString = getVersionQueryString[event.version ?? '1.0']?.(event);
-  const { headers, body, isBase64Encoded } = event;
-  const encoding = isBase64Encoded ? 'base64' : (headers && headers['content-encoding']) || 'utf-8';
-  const rawBody = typeof body === 'string' ? Buffer.from(body, encoding) : body;
-  headers.origin = process.env.ORIGIN ?? headers.origin ?? `https://${event.requestContext.domainName}`;
-  const rawURL = `${headers.origin}${path}${queryString}`;
-
-  await init;
-
-  const rendered = await server.respond(
-    new Request(rawURL, {
-      method,
-      headers: new Headers(headers || {}),
-      body: rawBody,
-    }),
-    {
-      getClientAddress() {
-        return headers.get('x-forwarded-for');
-      },
-    }
-  );
-
-  if (rendered) {
-    const resp = {
-      headers: {
-        'cache-control': 'no-cache',
-      },
-      multiValueHeaders: {},
-      body: await rendered.text(),
-      statusCode: rendered.status,
-    };
-
-    for (let k of rendered.headers.keys()) {
-      const v = rendered.headers.get(k);
-      if (v instanceof Array) {
-        resp.multiValueHeaders[k] = v;
-      } else {
-        resp.headers[k] = v;
-      }
-    }
-    return resp;
+function queryV1(event) {
+  const query = new URLSearchParams();
+  const params = event.multiValueQueryStringParameters ?? event.queryStringParameters ?? {};
+  for (const [key, values] of Object.entries(params)) {
+    for (const value of [].concat(values)) query.append(key, value ?? '');
   }
-
-  return {
-    statusCode: 404,
-    body: 'Not found.',
-  };
+  return query.toString();
 }
 
-const getVersionRoute = {
-  '1.0': (event) => ({
-    method: event.httpMethod,
-    path: event.path,
-  }),
-  '2.0': (event) => ({
-    method: event.requestContext.http.method,
-    path: event.requestContext.http.path,
-  }),
-};
-
-const getVersionQueryString = {
-  '1.0': (event) => parseQuery(event.multiValueQueryStringParameters),
-  '2.0': (event) => event.rawQueryString && '?' + event.rawQueryString,
-};
-
-function parseQuery(queryParams) {
-  if (!queryParams) return '';
-  let queryString = '?';
-
-  for (let queryParamKey in queryParams) {
-    for (let queryParamValue of queryParams[queryParamKey]) {
-      if (queryString != '?') {
-        queryString += '&';
-      }
-      queryString += `${queryParamKey}=${queryParamValue}`;
-    }
+export async function handler(event) {
+  await initialized;
+  const v2 = event.version === '2.0';
+  const context = event.requestContext;
+  const method = v2 ? context.http.method : event.httpMethod;
+  const headers = new Headers(event.headers ?? {});
+  for (const [name, values] of Object.entries(event.multiValueHeaders ?? {})) {
+    headers.delete(name);
+    for (const value of values) headers.append(name, value);
   }
-  return queryString;
+  if (event.cookies?.length) headers.set('cookie', event.cookies.join('; '));
+  const origin = process.env.ORIGIN ?? 'https://' + (headers.get('x-adapter-host') ?? context.domainName);
+  const path = v2 ? (event.rawPath ?? context.http.path) : event.path;
+  const query = v2 ? event.rawQueryString : queryV1(event);
+  const request = new Request(origin + path + (query ? '?' + query : ''), {
+    headers,
+    method,
+    body:
+      method === 'GET' || method === 'HEAD' || event.body == null
+        ? undefined
+        : Buffer.from(event.body, event.isBase64Encoded ? 'base64' : 'utf8'),
+  });
+  const response = await server.respond(request, {
+    getClientAddress: () =>
+      context.http?.sourceIp ?? context.identity?.sourceIp ?? headers.get('x-forwarded-for')?.split(',')[0]?.trim(),
+  });
+  const result = {
+    statusCode: response.status,
+    headers: Object.fromEntries(response.headers),
+    isBase64Encoded: true,
+    body: Buffer.from(await response.arrayBuffer()).toString('base64'),
+  };
+  const cookies = response.headers.getSetCookie();
+  delete result.headers['set-cookie'];
+  if (cookies.length) {
+    if (v2) result.cookies = cookies;
+    else result.multiValueHeaders = { 'set-cookie': cookies };
+  }
+  return result;
 }

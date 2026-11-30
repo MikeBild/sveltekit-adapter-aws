@@ -14,3 +14,8 @@ cdk.context.json
 
 # OSX
 .DS_Store
+dist/
+.yarn/
+
+.svelte-kit/
+tests/fixture/build/
