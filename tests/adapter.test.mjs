@@ -19,7 +19,9 @@ before(async () => {
   for (let i = 0; i < 100; i++) writeFileSync(join(project, 'static/many', i + '.txt'), 'asset');
   execFileSync(process.execPath, [resolve('node_modules/vite/bin/vite.js'), 'build'], { cwd: project });
   ({ handler } = await import(join(build, 'server/index.mjs')));
-  routes = new Map(JSON.parse(readFileSync(join(build, 'routes.json'))).routes);
+  const manifest = JSON.parse(readFileSync(join(build, 'routes.json')));
+  routes = new Map(manifest.routes);
+  for (const [path, redirect] of Object.entries(manifest.redirects)) routes.set(path, JSON.stringify(redirect));
   const code = readFileSync('lambda/router.js', 'utf8').replace("import cf from 'cloudfront';", '');
   const cf = {
     kvs: () => ({ exists: (key) => routes.has(key), get: (key) => routes.get(key) }),
@@ -76,6 +78,20 @@ test('distinct cookies, binary bytes, query values and client IP in both payload
     assert.equal(result.headers['set-cookie'], undefined);
   }
 });
+test('imported server asset retains its original bytes', async (t) => {
+  t.mock.method(process, 'cwd', () => join(build, 'server'));
+  const result = await handler(event('/read'));
+  assert.equal(result.statusCode, 200);
+  assert.deepEqual(Buffer.from(result.body, 'base64'), readFileSync(join(project, 'src/routes/read/sample.txt')));
+});
+test('encoded prerendered URLs reach the page and redirect', async () => {
+  const request = { method: 'GET', headers: {}, uri: '/caf%C3%A9%20menu' };
+  const page = await edge({ request });
+  assert.equal(page.uri, '/caf%C3%A9%20menu.html');
+  const redirect = await edge({ request: { ...request, uri: '/ancien%20caf%C3%A9' } });
+  assert.equal(redirect.statusCode, 308);
+  assert.equal(redirect.headers.location.value, '/account/help');
+});
 test('exact static matches and method-aware routing', async () => {
   for (const [uri, method, key] of [
     ['/account/help', 'GET', '/account/help.html'],
@@ -104,7 +120,11 @@ test('CDK synthesizes supported runtimes, bounded behaviors, tags and nonempty u
     const stack = new AWSAdapterStack(app, id, { tags: { owner: 'fixture' }, ...props });
     return Object.values(app.synth().getStackArtifact(stack.artifactId).template.Resources);
   };
+  process.env.PROJECT_PATH = join(project, '.env');
+  writeFileSync(process.env.PROJECT_PATH, 'AWS_S3_BUCKET=fixture\nAWS_REGION=eu-central-1\nAWS_ACCESS_KEY_ID=test\n');
   const resources = synth('Fixture');
+  const server = resources.find((r) => r.Type === 'AWS::Lambda::Function' && r.Properties.Handler === 'index.handler');
+  assert.deepEqual(server.Properties.Environment.Variables, { AWS_S3_BUCKET: 'fixture' });
   const dist = resources.find((r) => r.Type === 'AWS::CloudFront::Distribution');
   assert.equal(dist.Properties.DistributionConfig.CacheBehaviors.length, 1);
   assert.ok(dist.Properties.Tags.some((t) => t.Key === 'owner'));

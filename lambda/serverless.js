@@ -1,11 +1,11 @@
-import { readFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { Readable } from 'node:stream';
 import { join } from 'node:path';
 import { server } from './instance.js';
 
 const initialized = server.init({
   env: process.env,
-  read: async (file) =>
-    new Response(await readFile(join(process.env.LAMBDA_TASK_ROOT ?? process.cwd(), 'files', file))).body,
+  read: (file) => Readable.toWeb(createReadStream(join(process.env.LAMBDA_TASK_ROOT ?? process.cwd(), 'files', file))),
 });
 
 function queryV1(event) {

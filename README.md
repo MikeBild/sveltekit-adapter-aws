@@ -7,7 +7,7 @@ Deploy a SvelteKit 3 application to AWS with CloudFront, a private S3 bucket, AP
 Use Node.js 24 or later. In a new project, run `npx sv create my-app`, select the minimal SvelteKit template and install its dependencies. In the project directory, run:
 
 ```sh
-npm install -D https://github.com/MikeBild/sveltekit-adapter-aws/releases/download/v5.0.0/sveltekit-adapter-aws-5.0.0.tgz
+npm install -D https://github.com/MikeBild/sveltekit-adapter-aws/releases/download/v5.0.1/sveltekit-adapter-aws-5.0.1.tgz
 ```
 
 Configure the adapter in the existing `vite.config.ts`:
