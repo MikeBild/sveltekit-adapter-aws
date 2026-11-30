@@ -126,7 +126,6 @@ export class AWSAdapterStack extends Stack {
       priceClass: aws_cloudfront.PriceClass.PRICE_CLASS_100,
       enabled: true,
       defaultRootObject: '',
-      sslSupportMethod: aws_cloudfront.SSLMethod.SNI,
       domainNames: fqdn ? [fqdn] : [],
       certificate: this.certificate,
       defaultBehavior: {
