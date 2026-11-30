@@ -7,7 +7,7 @@ Deploy a SvelteKit 3 application to AWS with CloudFront, a private S3 bucket, AP
 Use Node.js 24 or later. In a new project, run `npx sv create my-app`, select the minimal SvelteKit template and install its dependencies. In the project directory, run:
 
 ```sh
-npm install -D sveltekit-adapter-aws@5
+npm install -D https://github.com/MikeBild/sveltekit-adapter-aws/releases/download/v5.0.0/sveltekit-adapter-aws-5.0.0.tgz
 ```
 
 Configure the adapter in the existing `vite.config.ts`:
@@ -73,7 +73,13 @@ Immutable framework assets use a cached S3 behavior. A CloudFront viewer-request
 
 Upgrade the application to SvelteKit 3 and Svelte 5 first. Move the adapter configuration from `kit.adapter` in `svelte.config.js` into the `sveltekit()` Vite plugin. Version 5 shares the application's SvelteKit installation via a peer dependency. The adapter is an ES module. Use the named imports `adapter` and `AWSAdapterStack`.
 
-Rebuild before deploying or destroying a v5 stack. The local deployment manifest records paths for the build machine. Review the CloudFormation changes before updating an existing environment, particularly the origin access control, route store, Lambda runtime and log group. The [basic example](https://github.com/MikeBild/sveltekit-adapter-aws-basic-example), [advanced example](https://github.com/MikeBild/sveltekit-adapter-aws-advanced-example) and [workshop example](https://github.com/MikeBild/serverless-workshop-sveltekit) target the earlier configuration format.
+Rebuild before deploying or destroying a v5 stack. The local deployment manifest records paths for the build machine. Review the CloudFormation changes before updating an existing environment, particularly the origin access control, route store, Lambda runtime and log group.
+
+## Examples
+
+- The [basic example](https://github.com/MikeBild/sveltekit-adapter-aws-basic-example) builds and deploys a prerendered app with the default CDK stack.
+- The [advanced example](https://github.com/MikeBild/sveltekit-adapter-aws-advanced-example) uses a custom CDK app, a DynamoDB-backed SSR route and a service worker.
+- The [workshop example](https://github.com/MikeBild/serverless-workshop-sveltekit) uses the earlier adapter configuration.
 
 ## Further reading
 
