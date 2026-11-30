@@ -1,2 +1,2 @@
-export { AWSAdapterStack, AWSAdapterStackProps } from './lib/adapter-stack';
-export { adapter } from './adapter';
+export { AWSAdapterStack, type AWSAdapterStackProps } from './lib/adapter-stack.js';
+export { adapter, type AWSAdapterProps } from './adapter.js';

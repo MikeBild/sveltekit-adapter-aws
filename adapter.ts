@@ -1,162 +1,101 @@
-import { copyFileSync, unlinkSync, existsSync, mkdirSync, emptyDirSync, readFileSync } from 'fs-extra';
-import { join, dirname } from 'path';
-import { spawnSync } from 'child_process';
-import * as esbuild from 'esbuild';
-import { config } from 'dotenv';
-import { writeFileSync } from 'fs';
-const updateDotenv = require('update-dotenv');
+import type { Adapter } from '@sveltejs/kit';
+import { build, type BuildOptions } from 'esbuild';
+import { copyFileSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runCdk, type Deployment } from './lib/deployment.js';
 
-export interface AWSAdapterProps {
-  artifactPath?: string;
+export interface AWSAdapterProps extends Partial<Deployment> {
   autoDeploy?: boolean;
-  cdkProjectPath?: string;
-  stackName?: string;
-  esbuildOptions?: any;
-  FQDN?: string;
-  LOG_RETENTION_DAYS?: number;
-  MEMORY_SIZE?: number;
-  zoneName?: string;
-  env?: { [key: string]: string };
+  esbuildOptions?: Pick<BuildOptions, 'external' | 'format' | 'target' | 'banner'>;
+  env?: Record<string, string>;
 }
 
-export function adapter({
-  artifactPath = 'build',
-  autoDeploy = false,
-  cdkProjectPath = `${__dirname}/deploy/index.js`,
-  stackName = 'sveltekit-adapter-aws-webapp',
-  esbuildOptions = {},
-  FQDN,
-  LOG_RETENTION_DAYS,
-  MEMORY_SIZE,
-  zoneName = '',
-  env = {},
-}: AWSAdapterProps = {}) {
-  /** @type {import('@sveltejs/kit').Adapter} */
+export function adapter(options: AWSAdapterProps = {}): Adapter {
   return {
-    name: 'adapter-awscdk',
-    async adapt(builder: any) {
-      const environment = config({ path: join(process.cwd(), '.env') });
-      emptyDirSync(artifactPath);
-
-      const static_directory = join(artifactPath, 'assets');
-      if (!existsSync(static_directory)) {
-        mkdirSync(static_directory, { recursive: true });
+    name: 'sveltekit-adapter-aws',
+    supports: { read: () => true, instrumentation: () => true },
+    async adapt(builder) {
+      const root = resolve(options.artifactPath ?? 'build');
+      const staging = builder.getBuildDirectory('adapter-aws');
+      if (
+        [process.cwd(), staging].some(
+          (path) => !relative(root, path).startsWith('..' + sep) && relative(root, path) !== '..'
+        )
+      ) {
+        throw new Error('Choose a separate artifactPath for generated build files');
       }
-
-      const prerendered_directory = join(artifactPath, 'prerendered');
-      if (!existsSync(prerendered_directory)) {
-        mkdirSync(prerendered_directory, { recursive: true });
+      const { autoDeploy, env, esbuildOptions, ...settings } = options;
+      const deployment: Deployment = {
+        ...settings,
+        profile: settings.profile ?? env?.AWS_PROFILE,
+        region: settings.region ?? env?.AWS_REGION ?? env?.AWS_DEFAULT_REGION,
+        FQDN: settings.FQDN ?? env?.FQDN,
+        zoneName: settings.zoneName ?? env?.ZONE_NAME,
+        artifactPath: root,
+        stackName: settings.stackName ?? env?.STACKNAME ?? process.env.STACKNAME ?? 'sveltekit-adapter-aws-webapp',
+        envFile: resolve(settings.envFile ?? '.env'),
+        cdkProjectPath: resolve(
+          settings.cdkProjectPath ?? fileURLToPath(new URL('./deploy/index.js', import.meta.url))
+        ),
+      };
+      const assets = join(root, 'assets');
+      const prerendered = join(root, 'prerendered');
+      const server = join(root, 'server');
+      for (const dir of [assets, prerendered, server, staging]) {
+        rmSync(dir, { recursive: true, force: true });
+        mkdirSync(dir, { recursive: true });
       }
-
-      const server_directory = join(artifactPath, 'server');
-      if (!existsSync(server_directory)) {
-        mkdirSync(server_directory, { recursive: true });
+      const base = builder.config.paths.base;
+      const routes = new Map<string, string>();
+      const uri = (file: string) => '/' + file.split(sep).join('/').split('/').map(encodeURIComponent).join('/');
+      for (const file of builder.writeClient(join(assets, base))) routes.set(base + uri(file), base + uri(file));
+      for (const file of builder.writePrerendered(prerendered)) routes.set(base + uri(file), uri(file));
+      for (const [path, page] of builder.prerendered.pages) routes.set(path, uri(page.file));
+      const redirects = Object.fromEntries(builder.prerendered.redirects);
+      writeFileSync(
+        join(root, 'routes.json'),
+        JSON.stringify({ routes: [...routes], redirects, immutablePattern: builder.getAppPath() + '/immutable/*' })
+      );
+      builder.generateServerInstance(join(staging, 'instance.js'));
+      const entry = join(staging, 'handler.js');
+      copyFileSync(fileURLToPath(new URL('../lambda/serverless.js', import.meta.url)), entry);
+      if (builder.hasServerInstrumentationFile()) {
+        builder.instrument({
+          entrypoint: entry,
+          instrumentation: join(builder.getServerDirectory(), 'instrumentation.server.js'),
+          initializer: builder.createInstrumentationInitializer({ outputDirectory: staging }),
+          module: { exports: ['handler'] },
+        });
       }
-
-      builder.log.minor('Copying asset files.');
-      const clientFiles = await builder.writeClient(static_directory);
-
-      builder.log.minor('Copying server files.');
-      await builder.writeServer(artifactPath);
-      copyFileSync(`${__dirname}/lambda/serverless.js`, `${server_directory}/_index.js`);
-      copyFileSync(`${__dirname}/lambda/shims.js`, `${server_directory}/shims.js`);
-
-      builder.log.minor('Building AWS Lambda server function.');
-      esbuild.buildSync({
-        entryPoints: [`${server_directory}/_index.js`],
-        outfile: `${server_directory}/index.js`,
-        inject: [join(`${server_directory}/shims.js`)],
-        external: ['node:*', ...(esbuildOptions?.external ?? [])],
-        format: esbuildOptions?.format ?? 'cjs',
-        banner: esbuildOptions?.banner ?? {},
+      for (const file of builder.findServerAssets(builder.routes)) {
+        const dest = join(server, 'files', file);
+        mkdirSync(dirname(dest), { recursive: true });
+        copyFileSync(join(builder.getServerDirectory(), file), dest);
+      }
+      const format = esbuildOptions?.format ?? 'esm';
+      if (!['cjs', 'esm'].includes(format)) throw new Error('Lambda requires esm or cjs output');
+      await build({
+        ...esbuildOptions,
+        entryPoints: [entry],
+        outfile: join(server, format === 'esm' ? 'index.mjs' : 'index.cjs'),
         bundle: true,
         platform: 'node',
-        target: esbuildOptions?.target ?? 'node16',
-        treeShaking: true,
+        format,
+        target: esbuildOptions?.target ?? 'node24',
+        banner:
+          format === 'esm'
+            ? {
+                ...esbuildOptions?.banner,
+                js:
+                  "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);\n" +
+                  (esbuildOptions?.banner?.js ?? ''),
+              }
+            : esbuildOptions?.banner,
       });
-
-      builder.log.minor('Prerendering static pages.');
-      const prerenderedFiles = await builder.writePrerendered(prerendered_directory);
-
-      builder.log.minor('Cleanup project.');
-      unlinkSync(`${server_directory}/_index.js`);
-      unlinkSync(`${artifactPath}/index.js`);
-
-      builder.log.minor('Exporting routes.');
-
-      const routes = [
-        ...new Set(
-          [...clientFiles, ...prerenderedFiles]
-            .map((x) => {
-              const z = dirname(x);
-              if (z === '.') return x;
-              if (z.includes('/')) return undefined;
-              return `${z}/*`;
-            })
-            .filter(Boolean)
-        ),
-      ];
-
-      writeFileSync(join(artifactPath, 'routes.json'), JSON.stringify(routes));
-
-      builder.log.minor('Deploy using AWS-CDK.');
-      autoDeploy &&
-        spawnSync(
-          'npx',
-          [
-            'cdk',
-            'deploy',
-            '--app',
-            cdkProjectPath,
-            '*',
-            '--require-approval',
-            'never',
-            '--outputsFile',
-            join(__dirname, 'cdk.out', 'cdk-env-vars.json'),
-          ],
-          {
-            cwd: __dirname,
-            stdio: [process.stdin, process.stdout, process.stderr],
-            env: Object.assign(
-              {
-                PROJECT_PATH: join(process.cwd(), '.env'),
-                SERVER_PATH: join(process.cwd(), server_directory),
-                STATIC_PATH: join(process.cwd(), static_directory),
-                PRERENDERED_PATH: join(process.cwd(), prerendered_directory),
-                ROUTES: routes,
-                STACKNAME: stackName,
-                FQDN,
-                LOG_RETENTION_DAYS,
-                MEMORY_SIZE,
-                ZONE_NAME: zoneName,
-              },
-              process.env,
-              env
-            ),
-          }
-        );
-
-      try {
-        const rawData = readFileSync(join(__dirname, 'cdk.out', 'cdk-env-vars.json')).toString();
-        const data = JSON.parse(rawData);
-        const out = Object.keys(data).reduce(
-          (p, n) => ({
-            ...p,
-            ...Object.keys(data[n])
-              .filter((x: string) => !x.includes('ExportsOutput'))
-              .reduce((p: any, x: string) => {
-                p[x.toUpperCase()] = data[n][x];
-                return p;
-              }, {}),
-          }),
-          {}
-        );
-
-        updateDotenv({ ...environment.parsed, ...out });
-        unlinkSync(join(__dirname, 'cdk.out', 'cdk-env-vars.json'));
-      } catch {}
-
-      builder.log.minor('AWS-CDK deployment done.');
+      writeFileSync(join(root, 'deployment.json'), JSON.stringify(deployment, null, 2));
+      builder.log.success(`AWS artifacts written to ${root}`);
+      if (autoDeploy) runCdk('deploy', deployment, env);
     },
   };
 }
