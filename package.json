@@ -17,7 +17,7 @@
     "cdk"
   ],
   "author": "mike.bild@gmail.com",
-  "version": "5.0.0",
+  "version": "5.0.1",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {

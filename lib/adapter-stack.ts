@@ -62,9 +62,45 @@ export class AWSAdapterStack extends Stack {
     const logRetention = parseInt(process.env.LOG_RETENTION_DAYS!) || 7;
     const memorySize = parseInt(process.env.MEMORY_SIZE!) || 128;
     const environment = projectPath && existsSync(projectPath) ? parse(readFileSync(projectPath)) : {};
-    for (const key of Object.keys(environment)) {
-      if (key.startsWith('AWS_') || ['FQDN', 'ZONE_NAME', 'STACKNAME', 'APPURL'].includes(key)) delete environment[key];
-    }
+    // Lambda provides its own runtime settings and execution-role credentials.
+    for (const key of [
+      '_HANDLER',
+      '_X_AMZN_TRACE_ID',
+      'AWS_DEFAULT_REGION',
+      'AWS_REGION',
+      'AWS_EXECUTION_ENV',
+      'AWS_LAMBDA_FUNCTION_NAME',
+      'AWS_LAMBDA_FUNCTION_MEMORY_SIZE',
+      'AWS_LAMBDA_FUNCTION_VERSION',
+      'AWS_LAMBDA_INITIALIZATION_TYPE',
+      'AWS_LAMBDA_LOG_GROUP_NAME',
+      'AWS_LAMBDA_LOG_STREAM_NAME',
+      'AWS_LAMBDA_RUNTIME_API',
+      'LAMBDA_TASK_ROOT',
+      'LAMBDA_RUNTIME_DIR',
+      'AWS_ACCESS_KEY',
+      'AWS_ACCESS_KEY_ID',
+      'AWS_SECRET_ACCESS_KEY',
+      'AWS_SESSION_TOKEN',
+      'AWS_SECURITY_TOKEN',
+      'AWS_SECRET_KEY',
+      'AWS_PROFILE',
+      'AWS_DEFAULT_PROFILE',
+      'AWS_SHARED_CREDENTIALS_FILE',
+      'AWS_CONFIG_FILE',
+      'AWS_WEB_IDENTITY_TOKEN_FILE',
+      'AWS_ROLE_ARN',
+      'AWS_ROLE_SESSION_NAME',
+      'AWS_CONTAINER_AUTHORIZATION_TOKEN',
+      'AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE',
+      'AWS_CONTAINER_CREDENTIALS_FULL_URI',
+      'AWS_CONTAINER_CREDENTIALS_RELATIVE_URI',
+      'FQDN',
+      'ZONE_NAME',
+      'STACKNAME',
+      'APPURL',
+    ])
+      delete environment[key];
     const fqdn = props.FQDN || process.env.FQDN;
     const domainName = props.zoneName || process.env.ZONE_NAME || (fqdn && getDomain(fqdn));
 

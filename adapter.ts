@@ -51,8 +51,10 @@ export function adapter(options: AWSAdapterProps = {}): Adapter {
       const uri = (file: string) => '/' + file.split(sep).join('/').split('/').map(encodeURIComponent).join('/');
       for (const file of builder.writeClient(join(assets, base))) routes.set(base + uri(file), base + uri(file));
       for (const file of builder.writePrerendered(prerendered)) routes.set(base + uri(file), uri(file));
-      for (const [path, page] of builder.prerendered.pages) routes.set(path, uri(page.file));
-      const redirects = Object.fromEntries(builder.prerendered.redirects);
+      for (const [path, page] of builder.prerendered.pages) routes.set(encodeURI(path), uri(page.file));
+      const redirects = Object.fromEntries(
+        Array.from(builder.prerendered.redirects, ([path, redirect]) => [encodeURI(path), redirect])
+      );
       writeFileSync(
         join(root, 'routes.json'),
         JSON.stringify({ routes: [...routes], redirects, immutablePattern: builder.getAppPath() + '/immutable/*' })
