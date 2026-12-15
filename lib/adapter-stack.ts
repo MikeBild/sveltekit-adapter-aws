@@ -93,6 +93,19 @@ export class AWSAdapterStack extends Stack {
       });
     }
 
+    // Opt-in: only the listed origins may frame the app. frame-ancestors works only as a
+    // response header, so set it on every behavior (server and static files alike).
+    const responseHeadersPolicy = process.env.FRAME_ANCESTORS
+      ? new aws_cloudfront.ResponseHeadersPolicy(this, 'ResponseHeadersPolicy', {
+          securityHeadersBehavior: {
+            contentSecurityPolicy: {
+              contentSecurityPolicy: `frame-ancestors ${process.env.FRAME_ANCESTORS}`,
+              override: true,
+            },
+          },
+        })
+      : undefined;
+
     const distribution = new aws_cloudfront.Distribution(this, 'CloudFrontDistribution', {
       priceClass: aws_cloudfront.PriceClass.PRICE_CLASS_100,
       enabled: true,
@@ -128,6 +141,7 @@ export class AWSAdapterStack extends Stack {
           ),
         }),
         cachePolicy: aws_cloudfront.CachePolicy.CACHING_DISABLED,
+        responseHeadersPolicy,
       },
     });
 
@@ -138,6 +152,7 @@ export class AWSAdapterStack extends Stack {
         allowedMethods: aws_cloudfront.AllowedMethods.ALLOW_GET_HEAD_OPTIONS,
         originRequestPolicy: aws_cloudfront.OriginRequestPolicy.USER_AGENT_REFERER_HEADERS,
         cachePolicy: aws_cloudfront.CachePolicy.CACHING_OPTIMIZED,
+        responseHeadersPolicy,
       });
     });
 

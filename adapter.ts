@@ -17,6 +17,13 @@ export interface AWSAdapterProps {
   CF_CERTIFICATE_ARN?: string;
   LOG_RETENTION_DAYS?: number;
   MEMORY_SIZE?: number;
+  /**
+   * Optional Content-Security-Policy frame-ancestors sources, e.g.
+   * "'self' https://app.example.com". When set, CloudFront sends
+   * `Content-Security-Policy: frame-ancestors <value>` on every path (server and
+   * static files), so only those origins can frame the app. Unset: no header (as before).
+   */
+  FRAME_ANCESTORS?: string;
   env?: { [key: string]: string };
 }
 
@@ -31,6 +38,7 @@ export function adapter({
   CF_CERTIFICATE_ARN,
   LOG_RETENTION_DAYS,
   MEMORY_SIZE,
+  FRAME_ANCESTORS,
   env = {},
 }: AWSAdapterProps = {}) {
   /** @type {import('@sveltejs/kit').Adapter} */
@@ -131,6 +139,7 @@ export function adapter({
                 CF_CERTIFICATE_ARN,
                 LOG_RETENTION_DAYS,
                 MEMORY_SIZE,
+                FRAME_ANCESTORS,
               },
               process.env,
               env

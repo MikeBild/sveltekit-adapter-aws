@@ -43,6 +43,7 @@ export interface AWSAdapterProps {
   esbuildOptions?: any; // Override or extend default esbuild options. Supports `external` (default `['node:*']`), `format` (default `cjs`), `target` (default `node16`).
   FQDN?: string; // Full qualified domain name of CloudFront deployment (e.g. demo.example.com)
   MEMORY_SIZE?: number; // Memory size of SSR lambda in MB (default 128 MB)
+  FRAME_ANCESTORS?: string; // CSP frame-ancestors sources, e.g. "'self' https://app.example.com"; adds the header on every path via a CloudFront response headers policy (default: no header)
   LOG_RETENTION_DAYS?: number; // Log retention in days of SSR lambda (default 7 days)
 }
 ```
